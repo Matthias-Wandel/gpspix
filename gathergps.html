@@ -436,6 +436,7 @@ function parseExif(view, startOffset, length) {
 
         let metadata = { lat: null, lon: null, dateTime: '', camera: '' };
         let gpsInfoOffset = null;
+        let exifInfoOffset = null;
         let make = '', model = '';
 
         if (view.byteLength < currentIfdOffset + 2) return null;
@@ -450,9 +451,38 @@ function parseExif(view, startOffset, length) {
             if (tag === 0x010F) make = readAscii(view, tiffHeaderStart + valOffset);
             if (tag === 0x0110) model = readAscii(view, tiffHeaderStart + valOffset);
             if (tag === 0x8825) gpsInfoOffset = valOffset;
+            if (tag === 0x8769) exifInfoOffset = valOffset;
             if (tag === 0x9003 || tag === 0x0132) metadata.dateTime = readAscii(view, tiffHeaderStart + valOffset);
 
             entryPtr += 12;
+        }
+
+        // DateTimeOriginal normally lives in the Exif IFD, not IFD0.
+        if (exifInfoOffset !== null && exifInfoOffset !== 0) {
+            let exifPtr = tiffHeaderStart + exifInfoOffset;
+            if (view.byteLength >= exifPtr + 2) {
+                const numExifEntries = view.getUint16(exifPtr, isLittleEndian);
+                exifPtr += 2;
+
+                for (let i = 0; i < numExifEntries; i++) {
+                    if (view.byteLength < exifPtr + 12) break;
+                    const tag = view.getUint16(exifPtr, isLittleEndian);
+                    const type = view.getUint16(exifPtr + 2, isLittleEndian);
+                    const count = view.getUint32(exifPtr + 4, isLittleEndian);
+
+                    if (tag === 0x9003 && type === 2 && count === 20) {
+                        const offset = tiffHeaderStart + view.getUint32(exifPtr + 8, isLittleEndian);
+                        if (view.byteLength >= offset + count && view.getUint8(offset + 19) === 0) {
+                            const dateTime = readAscii(view, offset);
+                            if (/^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}$/.test(dateTime)) {
+                                metadata.dateTime = dateTime;
+                                break;
+                            }
+                        }
+                    }
+                    exifPtr += 12;
+                }
+            }
         }
 
         metadata.camera = [make, model].filter(Boolean).join(' ').trim();
