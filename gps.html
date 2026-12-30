@@ -1188,10 +1188,20 @@ const overlayUI = {
     }
 };
 
+let hideTimer = null; // For hiding the preview shortly after the mouse moves off an image
+
 function updateOverlay(img) {
 // Update selected or hovered over image thumbnail and info in top right of screen.
 
     if (!img) return;
+
+    clearTimeout(hideTimer);
+    hideTimer = null;
+
+    // While just hovering, let the mouse pass through the preview so images underneath it can still
+    // be pointed at.  Once an image is selected, the preview takes clicks for its picture and links.
+    uiOverlay.style.pointerEvents = selectedImage ? 'auto' : 'none';
+
     // If already showing this, do nothing (prevents blinking if image doesn't exist)
     if (currentPreview === img) return;
 
@@ -1289,7 +1299,7 @@ window.addEventListener('drop', e => {
 
 const handleStart = (x, y, isTouch) => {
     const r = uiOverlay.getBoundingClientRect();
-    if (uiOverlay.style.display !== 'none' && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return;
+    if (uiOverlay.style.display !== 'none' && uiOverlay.style.pointerEvents !== 'none' && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return;
 
     const target = findNearestImage(x, y, isTouch ? 30 : 10);
 
@@ -1317,11 +1327,17 @@ const handleMove = (x, y, isTouch) => {
         } else if (selectedImage) {
             // Snap back to selected image if not hovering anything else
             updateOverlay(selectedImage);
-        } else {
-            // If none selected and not hovering, hide the preview window.
-            currentPreview = null;
-            uiOverlay.style.display = 'none';
-            overlayUI.setSelectedTime(0);
+        } else if (currentPreview && !hideTimer) {
+            // If none selected and not hovering, hide the preview window, after a
+            // short delay so it doesn't blink when moving between nearby images.
+            hideTimer = setTimeout(() => {
+                hideTimer = null;
+                if (selectedImage) return;
+                currentPreview = null;
+                uiOverlay.style.display = 'none';
+                overlayUI.setSelectedTime(0);
+                draw();
+            }, 250);
         }
         if (wasCurrent != currentPreview) draw()
     }
